@@ -1,7 +1,7 @@
 #include "scrbtm.h"
 
 // ====================================================================
-//  BLUETOOTH — tudo de BLE num lugar so:
+//  BLUETOOTH - tudo de BLE num lugar so:
 //    1) BLE Spam        (Apple / Windows / Android / All)
 //    2) Presence Tags   (Scan + Clone de trackers, e Spoof AirTag/Samsung/Tile)
 //
@@ -57,7 +57,7 @@ void Blesetup() {
   Serial.println(F("BLE OK!"));
 }
 
-// ==================== APPLE (iOS) — Proximity Pairing ====================
+// ==================== APPLE (iOS) - Proximity Pairing ====================
 NimBLEAdvertisementData getAppleAdv() {
   NimBLEAdvertisementData data = NimBLEAdvertisementData();
   uint8_t packet[17];
@@ -87,7 +87,7 @@ NimBLEAdvertisementData getAppleAdv() {
   return data;
 }
 
-// ==================== MICROSOFT (Windows) — Swift Pair ====================
+// ==================== MICROSOFT (Windows) - Swift Pair ====================
 NimBLEAdvertisementData getMicrosoftAdv() {
   NimBLEAdvertisementData data = NimBLEAdvertisementData();
 
@@ -112,7 +112,7 @@ NimBLEAdvertisementData getMicrosoftAdv() {
   return data;
 }
 
-// ==================== GOOGLE (Android) — Fast Pair ====================
+// ==================== GOOGLE (Android) - Fast Pair ====================
 NimBLEAdvertisementData getGoogleAdv() {
   NimBLEAdvertisementData data = NimBLEAdvertisementData();
 
@@ -144,7 +144,7 @@ NimBLEAdvertisementData getGoogleAdv() {
   return data;
 }
 
-// ==================== SAMSUNG — EasySetup (Galaxy Buds/Watch popup) ====================
+// ==================== SAMSUNG - EasySetup (Galaxy Buds/Watch popup) ====================
 // Manufacturer data Samsung (0x0075) com o "magic" do EasySetup + um Model ID
 // que define qual acessorio aparece no popup. O byte de tamanho do AD e calculado
 // em runtime para nunca ficar inconsistente.
@@ -240,7 +240,7 @@ void Bleloop() {
 }
 
 // ====================================================================
-//  PRESENCE TAGS — Scan / Clone / Spoof de trackers BLE
+//  PRESENCE TAGS - Scan / Clone / Spoof de trackers BLE
 // ====================================================================
 
 // ---- Buffers de resultado do scan (sem String para evitar fragmentacao) ----
@@ -419,7 +419,7 @@ void PresenceScan() {
 }
 
 // ====================================================================
-//  BLE SCANNER / ANALYZER — recon geral (todos os dispositivos BLE)
+//  BLE SCANNER / ANALYZER - recon geral (todos os dispositivos BLE)
 // ====================================================================
 #define BLESCAN_MAX 32
 static char    bscanName[BLESCAN_MAX][24];
@@ -471,7 +471,7 @@ class BleScanCB : public NimBLEAdvertisedDeviceCallbacks {
 };
 
 // ====================================================================
-//  GATT EXPLORER — conecta num device e le/escreve caracteristicas
+//  GATT EXPLORER - conecta num device e le/escreve caracteristicas
 // ====================================================================
 #define GATT_MAX 48
 static NimBLERemoteCharacteristic *gattChars[GATT_MAX];
@@ -703,8 +703,8 @@ void BleScanner() {
 }
 
 // ==================== PACOTES DE SPOOF ====================
-// AirTag (FindMy / offline finding) — beacon estilo OpenHaystack.
-// Detalhe que faltava: numa AirTag real o ENDERECO BLE sao os 6 primeiros bytes
+// AirTag (FindMy / offline finding) - beacon estilo OpenHaystack.
+// Numa AirTag real o ENDERECO BLE sao os 6 primeiros bytes
 // da chave publica, e o anuncio carrega os bytes 6..27 + os 2 bits altos do
 // byte 0. Endereco e payload precisam vir da MESMA chave, senao o beacon fica
 // inconsistente e detectores (AirGuard, Tracker Detect) o ignoram.

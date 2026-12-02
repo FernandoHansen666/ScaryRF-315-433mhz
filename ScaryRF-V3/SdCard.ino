@@ -34,6 +34,8 @@ void loadConfig() {
     else if (key == "deviceName" && val.length() > 0) {
       val.toCharArray(config.deviceName, sizeof(config.deviceName));
     }
+    // Obs.: hollowLR (Long-Range) NAO e persistido de proposito: sempre inicia
+    // desligado no boot; o usuario liga em Hollow Mode quando precisar de alcance.
   }
   f.close();
 }
@@ -218,7 +220,7 @@ bool deleteFile(String path) {
 }
 
 // Apaga uma pasta recursivamente (SD.rmdir so remove pasta vazia). Coleta os
-// filhos antes de apagar — remover durante openNextFile corrompe o iterador.
+// filhos antes de apagar - remover durante openNextFile corrompe o iterador.
 // Limita a 30 itens por nivel; pastas maiores nao garantem limpeza total.
 bool removeDirRecursive(String path) {
   String openPath = path;

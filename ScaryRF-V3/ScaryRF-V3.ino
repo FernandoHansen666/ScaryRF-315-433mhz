@@ -1,5 +1,5 @@
 /*
- * ScaryRF — ESP32 + CC1101 sub-GHz / BLE / WiFi research multitool
+ * ScaryRF - ESP32 + CC1101 sub-GHz / BLE / WiFi research multitool
  * Copyright (C) 2026 FernandoHansen666
  *
  * This program is free software: you can redistribute it and/or modify
@@ -44,11 +44,11 @@
 
 // Botoes
 #define FREQUENCY_SWITCH_PIN 12
-#define BTN_UP     27
-#define BTN_LEFT   26
-#define BTN_DOWN   25
+#define BTN_UP     25
+#define BTN_LEFT   32
+#define BTN_DOWN   27
 #define BTN_OK     33
-#define BTN_RIGHT  32
+#define BTN_RIGHT  26
 
 #define SCREEN_WIDTH 128
 #define SCREEN_HEIGHT 64
@@ -58,7 +58,7 @@
 #define DISPLAY_UPDATE_INTERVAL 50
 
 // ==================== OBJETOS GLOBAIS ====================
-U8G2_SH1106_128X64_NONAME_F_HW_I2C u8g2(U8G2_R0, U8X8_PIN_NONE);
+U8G2_SH1106_128X64_NONAME_F_HW_I2C u8g2(U8G2_R2, U8X8_PIN_NONE);
 RCSwitch mySwitch = RCSwitch();
 SPIClass hspi(HSPI);
 
@@ -80,6 +80,9 @@ enum SystemState {
   STATE_BLE_BADBLE,
   STATE_PRESENCE_SCAN,
   STATE_PRESENCE_SPOOF,
+  STATE_HOLLOW_MASTER,
+  STATE_HOLLOW_SLAVE,
+  STATE_HOLLOW_LR,
   STATE_CONFIG,
   STATE_FOLDERS
 };
@@ -120,6 +123,8 @@ static const uint32_t subghz_frequency_list[] = {
 struct Config {
   float mainFreq = 433.92;          // frequencia padrao ao abrir a captura
   char  deviceName[16] = "ScaryRF"; // nome BLE (ex.: teclado do Bad-BLE)
+  bool  longRange = false;          // Hollow Mode: ESP-NOW Long-Range. Runtime-only
+                                    // (nao persiste): sempre inicia OFF no boot.
 };
 Config config;
 
@@ -200,10 +205,20 @@ const menu_entry_type bluetooth_submenu[] = {
   { NULL, 0, NULL, NULL }
 };
 
+// Hollow Mode: controle remoto tipo "AnyDesk" via ESP-NOW. Master ve a tela do
+// Slave e envia os botoes; Slave roda o firmware normal, controlavel a distancia.
+const menu_entry_type hollow_submenu[] = {
+  { u8g2_font_open_iconic_all_4x_t, 79, "Master", NULL },
+  { u8g2_font_open_iconic_all_4x_t, 80, "Slave", NULL },
+  { u8g2_font_open_iconic_all_4x_t, 248, "LongRange", NULL },
+  { NULL, 0, NULL, NULL }
+};
+
 const menu_entry_type menu_entry_list[] = {
   { u8g2_font_open_iconic_all_4x_t, 84, "RF Tools", radio_freq_submenu },
   { u8g2_font_open_iconic_all_4x_t, 247, "Wifi", wifi_submenu },
   { u8g2_font_open_iconic_all_4x_t, 94, "Bluetooth", bluetooth_submenu },
+  { u8g2_font_open_iconic_all_4x_t, 71, "Hollow Mode", hollow_submenu },
   { u8g2_font_open_iconic_all_4x_t, 167, "Files", NULL },
   { u8g2_font_open_iconic_all_4x_t, 129, "Config", NULL },
   { NULL, 0, NULL, NULL }
@@ -246,12 +261,27 @@ class Button {
     bool lastState = HIGH;
     bool currentState = HIGH;
 
+    // Injecao remota (Hollow Mode / ESP-NOW). O Master envia o estado dos botoes;
+    // o Slave marca aqui para que isPressed()/isHeld() reajam como se fosse fisico.
+    volatile bool remotePressPending = false; // borda de subida (um clique)
+    volatile bool remoteHeld = false;         // botao mantido pressionado
+
   public:
     Button(uint8_t p) : pin(p) {
       pinMode(pin, INPUT_PULLUP);
     }
 
+    // Chamado pelo callback ESP-NOW no Slave com o estado atual (held) do botao.
+    // Detecta a borda de subida para gerar exatamente um "press".
+    void applyRemote(bool held) {
+      if (held && !remoteHeld) remotePressPending = true;
+      remoteHeld = held;
+    }
+
     bool isPressed() {
+      // Um clique remoto pendente conta como pressao (consumido uma vez).
+      if (remotePressPending) { remotePressPending = false; return true; }
+
       bool reading = digitalRead(pin);
 
       if (reading != lastState) {
@@ -271,6 +301,12 @@ class Button {
     }
 
     bool isHeld() {
+      return digitalRead(pin) == LOW || remoteHeld;
+    }
+
+    // Estado FISICO puro, ignorando injecao remota. Usado pelo gesto de fechar
+    // sessao no Slave (que nao pode ser confundido com botao vindo do Master).
+    bool isHeldPhysical() {
       return digitalRead(pin) == LOW;
     }
 };
@@ -287,7 +323,7 @@ Button btnRight(BTN_RIGHT);
 void displayInit() {
   u8g2.begin();
   u8g2.enableUTF8Print();
-  u8g2.setFlipMode(3);
+  u8g2.setFlipMode(1);
   u8g2.setFont(u8g2_font_6x10_tf);
 }
 
@@ -501,6 +537,9 @@ void selectMenuItem(const char* name) {
   else if (strcmp(name, "Bad-BLE") == 0)       currentSystemState = STATE_BLE_BADBLE;
   else if (strcmp(name, "Deauther") == 0) currentSystemState = STATE_WIFI_DEAUTH;
   else if (strcmp(name, "Evil portal") == 0) currentSystemState = STATE_WIFI_EVIL_PORTAL;
+  else if (strcmp(name, "Master") == 0) currentSystemState = STATE_HOLLOW_MASTER;
+  else if (strcmp(name, "Slave") == 0)  currentSystemState = STATE_HOLLOW_SLAVE;
+  else if (strcmp(name, "LongRange") == 0) currentSystemState = STATE_HOLLOW_LR;
 }
 
 void handleMenuNavigation() {
@@ -633,6 +672,23 @@ void executeState() {
       currentSystemState = STATE_MENU;
       drawCurrentMenu();
       break;
+    case STATE_HOLLOW_MASTER:
+      HollowMaster();
+      currentSystemState = STATE_MENU;
+      drawCurrentMenu();
+      break;
+    case STATE_HOLLOW_SLAVE:
+      // Liga o ESP-NOW em background e volta ao menu: o firmware inteiro passa a
+      // ser controlavel pelo Master. hollowSlavePoll() (no loop) cuida do stop.
+      HollowSlaveStart();
+      currentSystemState = STATE_MENU;
+      drawCurrentMenu();
+      break;
+    case STATE_HOLLOW_LR:
+      HollowToggleLR(); // liga/desliga o Long-Range e salva na config
+      currentSystemState = STATE_MENU;
+      drawCurrentMenu();
+      break;
     case STATE_WIFI_EVIL_PORTAL:
       showMessage("In progress...");
       delay(2000);
@@ -690,5 +746,6 @@ void setup() {
 // ==================== LOOP PRINCIPAL ====================
 void loop() {
   executeState();
+  hollowSlavePoll(); // se o Slave estiver ativo, verifica o pedido de parada (SW)
   delay(10);
 }

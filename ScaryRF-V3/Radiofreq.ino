@@ -44,7 +44,7 @@ void IRAM_ATTR rawCaptureISR() {
 }
 
 // Nome do protocolo a partir do numero do RCSwitch. Atencao: o numero e um
-// PERFIL DE TEMPORIZACAO, nao a identidade do chip — varios chips caem no mesmo
+// PERFIL DE TEMPORIZACAO, nao a identidade do chip - varios chips caem no mesmo
 // protocolo. Nomeamos os de chip conhecido; nos demais mostramos o TE (pulse
 // length, exibido na tela) ajuda a identificar. 'bits' refina alguns casos.
 const char* protocolName(int p, int bits) {
@@ -120,6 +120,7 @@ void Detect() {
 
   rfData.receivedValue = 0;
   bool redraw = true;
+  int sentCount = 0; // quantas vezes o codigo atual ja foi retransmitido
 
   while (true) {
     if (btnLeft.isPressed()) break; // voltar
@@ -129,6 +130,7 @@ void Detect() {
       freqIdx = (freqIdx + 1) % FREQ_LIST_LEN;
       rfData.mhz = applyFreqIndex(freqIdx);
       rfData.receivedValue = 0; // novo canal -> limpa o ultimo codigo
+      sentCount = 0;
       redraw = true;
     }
 
@@ -141,7 +143,14 @@ void Detect() {
       u8g2.setCursor(0, 11);
       u8g2.printf("%.2f MHz", rfData.mhz);
       u8g2.setFont(u8g2_font_5x7_tf);
-      u8g2.drawStr(90, 8, "UP:ch");
+      // Canto sup. direito: dica UP:ch, ou "TX:N" quando o codigo ja foi enviado.
+      if (sentCount > 0) {
+        char tx[10];
+        snprintf(tx, sizeof(tx), "TX:%d", sentCount);
+        u8g2.drawStr(100, 8, tx);
+      } else {
+        u8g2.drawStr(90, 8, "UP:ch");
+      }
       u8g2.setFont(u8g2_font_6x10_tf);
       if (rfData.receivedValue != 0) {
         u8g2.setCursor(0, 22);
@@ -163,7 +172,7 @@ void Detect() {
     if (mySwitch.available()) {
       unsigned long value = mySwitch.getReceivedValue();
       if (value != 0) {
-        if (value != rfData.receivedValue) redraw = true;
+        if (value != rfData.receivedValue) { redraw = true; sentCount = 0; } // codigo novo
         rfData.receivedValue = value;
         rfData.receivedBitLength = mySwitch.getReceivedBitlength();
         rfData.receivedProtocol = mySwitch.getReceivedProtocol();
@@ -174,6 +183,14 @@ void Detect() {
 
     // === REPLAY ===
     if (btnOk.isPressed() && rfData.receivedValue != 0) {
+      // Feedback: mostra que esta transmitindo (o envio e rapido demais p/ ver).
+      u8g2.clearBuffer();
+      u8g2.setFont(u8g2_font_6x10_tf);
+      u8g2.setCursor(0, 12);
+      u8g2.printf("%.2f MHz", rfData.mhz);
+      u8g2.drawStr(0, 30, "TRANSMITTING...");
+      u8g2.sendBuffer();
+
       mySwitch.disableReceive();
       mySwitch.enableTransmit(TX_PIN);
       ELECHOUSE_cc1101.SetTx();
@@ -186,6 +203,21 @@ void Detect() {
       ELECHOUSE_cc1101.SetRx();
       mySwitch.disableTransmit();
       mySwitch.enableReceive(RX_PIN);
+
+      // Confirmacao "Sent!" com o codigo e a contagem de envios.
+      sentCount++;
+      u8g2.clearBuffer();
+      u8g2.setFont(u8g2_font_6x10_tf);
+      u8g2.setCursor(0, 12);
+      u8g2.printf("%.2f MHz", rfData.mhz);
+      u8g2.drawStr(0, 30, "Sent!");
+      u8g2.setCursor(0, 42);
+      u8g2.print("Code: ");
+      u8g2.print(rfData.receivedValue);
+      u8g2.sendBuffer();
+      delay(450);
+
+      redraw = true; // volta a tela normal (agora com o marcador TX:N)
     }
     if (btnDown.isPressed()) {
       saveSignal();
@@ -449,7 +481,7 @@ void fileBrowser(const char* startPath, bool onlySub, bool playAllOption) {
   };
 
   if (!sdAvailable) {
-    // Aviso claro que espera um botao — senao flasha rapido e parece que travou.
+    // Aviso claro que espera um botao - senao flasha rapido e parece que travou.
     showMessage("No SD card!", "Insert a card,", "then reboot.");
     while (!btnOk.isPressed() && !btnLeft.isPressed() && !btnRight.isPressed() &&
            !btnUp.isPressed() && !btnDown.isPressed()) delay(10);
@@ -457,7 +489,7 @@ void fileBrowser(const char* startPath, bool onlySub, bool playAllOption) {
   }
 
   // Se entramos com o RIGHT ainda preso (ex.: abrir "Saved" pelo RIGHT no Replay),
-  // espera soltar — senao o gesto de "soltar = apaga arquivo" dispararia de cara.
+  // espera soltar - senao o gesto de "soltar = apaga arquivo" dispararia de cara.
   while (btnRight.isHeld()) delay(10);
 
   String path = startPath;
@@ -876,7 +908,7 @@ void Analyser() {
     // Mostra sinal detectado, se houver
     if (detectedFrequency != 0) {
       // Sintoniza a frequencia de trabalho na detectada (so em runtime, nao
-      // mexe no arquivo de config) — assim Replay/Raw ja abrem nela.
+      // mexe no arquivo de config) - assim Replay/Raw ja abrem nela.
       currentFreq = (float)detectedFrequency / 1000000.0;
 
       u8g2.clearBuffer();
@@ -1160,12 +1192,12 @@ void Spectrum() {
   u8g2.sendBuffer();
 }
 
-// ==================== SENSOR DECODE (433MHz) — EXPERIMENTAL ====================
+// ==================== SENSOR DECODE (433MHz) - EXPERIMENTAL ====================
 // Decodifica sensores OOK de temp/umidade. Reaproveita a captura RAW (rawCapture)
 // e classifica por magnitude dos gaps (PWM-gap), independente da polaridade.
 // Arquitetura: um coletor de quadros compartilhado (scanFrames) + um parser por
 // protocolo. A validacao (nibble/checksum) de cada parser evita falsos positivos.
-// Limiares de tempo (us), comuns a varios sensores — ajuste se preciso:
+// Limiares de tempo (us), comuns a varios sensores - ajuste se preciso:
 #define SX_GAP0_MIN  600   // gap curto -> bit 0
 #define SX_GAP0_MAX  1500
 #define SX_GAP1_MIN  1500  // gap longo -> bit 1
@@ -1194,7 +1226,7 @@ bool scanFrames(SensorParser parse, SensorReading* out) {
   return false;
 }
 
-// Tamanho (em bits) do maior quadro detectado — exibido quando nenhum protocolo
+// Tamanho (em bits) do maior quadro detectado - exibido quando nenhum protocolo
 // e reconhecido, pra ajudar a identificar/tunar sensores novos.
 int largestFrameBits() {
   int best = 0, n = 0;

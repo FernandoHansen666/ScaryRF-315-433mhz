@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 // Buffer do nome digitado no teclado (definido em SdCard.ino). Declarado aqui
-// porque outros .ino (compilados antes de SdCard) usam ele — o Arduino auto-declara
+// porque outros .ino (compilados antes de SdCard) usam ele - o Arduino auto-declara
 // funcoes, mas nao variaveis globais.
 extern char signalName[16];
 

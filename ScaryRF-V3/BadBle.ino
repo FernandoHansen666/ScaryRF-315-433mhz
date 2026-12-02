@@ -2,7 +2,7 @@
 #include <NimBLEHIDDevice.h>
 
 // ====================================================================
-//  BAD-BLE — teclado BLE falso que executa scripts estilo DuckyScript
+//  BAD-BLE - teclado BLE falso que executa scripts estilo DuckyScript
 //  (BadUSB do Flipper). Os scripts sao .txt em /badusb/ no cartao SD.
 //
 //  Fluxo: entra -> anuncia como "ScaryRF KB" -> host pareia -> escolhe um
